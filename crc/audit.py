@@ -125,6 +125,9 @@ def format_audit(result: dict) -> str:
             where = f"　第 {flag['line']} 行" if flag.get("line") else ""
             lines.append(f"  - [{level}] {flag['name']}（命中：{flag['matched']}）{where}")
             lines.append(f"      {flag.get('message', '').strip()}")
+            remediation = flag.get("remediation") or {}
+            if party and isinstance(remediation, dict) and remediation.get(party):
+                lines.append(f"      建议改法（{party}）：{remediation[party]}")
     else:
         lines.append("未扫描到预置的风险信号词。")
 

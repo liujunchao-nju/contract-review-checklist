@@ -47,6 +47,8 @@ _UNIT_PATTERNS = {
     "percent": (
         re.compile(r"(\d+(?:\.\d+)?)\s*[%％]"),
         re.compile(r"百分之([零〇一两二三四五六七八九十百千\d]+(?:\.\d+)?)"),
+        re.compile(r"千分之([零〇一两二三四五六七八九十百千\d]+(?:\.\d+)?)"),
+        re.compile(r"万分之([零〇一两二三四五六七八九十百千\d]+(?:\.\d+)?)"),
     ),
     "months": (
         re.compile(r"(\d+(?:\.\d+)?)\s*个月"),
@@ -107,7 +109,16 @@ def _numbers_in(line: str, unit: str) -> list[float]:
             # 阿拉伯分支已是数字；中文分支经 _cn_number 转换
             if index == 0 and not re.match(r"^\d", match.group(1).strip()):
                 value = _cn_number(match.group(1)) or value
+            if unit == "percent":
+                if index == 2:
+                    value = value / 10.0  # 千分之 -> 百分比
+                elif index == 3:
+                    value = value / 100.0  # 万分之 -> 百分比
             found.append(value)
+    if unit == "months" and "半年" in line:
+        found.append(6.0)
+    if unit == "days" and "半个月" in line:
+        found.append(15.0)
     return found
 
 

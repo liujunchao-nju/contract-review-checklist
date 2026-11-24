@@ -19,6 +19,7 @@ import sys
 from .audit import audit, format_audit
 from .bench import LEVEL_LABELS, UNITS, format_bench, load_benchmarks
 from .checklist import PARTIES, compose, list_contracts, load_contract, validate_all
+from .docio import DocxError, annotate_docx, extract_docx_text
 from .laws import load_laws, meta
 from .report import FORMATS, render_audit, render_audit_html, render_checklist, render_checklist_html
 
@@ -76,9 +77,23 @@ def _cmd_checklist(args) -> int:
 
 
 def _cmd_audit(args) -> int:
-    with open(args.file, encoding="utf-8") as fh:
-        text = fh.read()
+    is_docx = str(args.file).lower().endswith(".docx")
+    if is_docx:
+        text = extract_docx_text(args.file)
+    else:
+        with open(args.file, encoding="utf-8") as fh:
+            text = fh.read()
     result = audit(args.type, text, party=args.party, benchmarks=not args.no_bench)
+    if getattr(args, "annotate_docx", None):
+        if not is_docx:
+            print("错误：--annotate-docx 仅支持 .docx 输入文件", file=sys.stderr)
+            return 2
+        try:
+            out_docx = annotate_docx(args.file, result, args.annotate_docx)
+            print(f"已生成带批注 Word 副本：{out_docx}")
+        except DocxError as exc:
+            print(f"错误：{exc}", file=sys.stderr)
+            return 2
     if args.json or args.format == "json":
         _write(json.dumps(result, ensure_ascii=False, indent=2), args.out)
     elif args.format == "html":
@@ -181,6 +196,7 @@ def main(argv=None) -> int:
     )
     audit_cmd.add_argument("--json", action="store_true", help="等价于 --format json")
     audit_cmd.add_argument("--no-bench", action="store_true", help="跳过基准区间比对")
+    audit_cmd.add_argument("--annotate-docx", help="将审计批注写入新的 .docx 副本（仅支持 .docx 输入）")
     audit_cmd.add_argument("--out", help="写入文件；缺省打印到终端")
     audit_cmd.set_defaults(func=_cmd_audit)
 
