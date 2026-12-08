@@ -3,8 +3,11 @@
 [![tests](https://github.com/liujunchao-nju/contract-review-checklist/actions/workflows/tests.yml/badge.svg)](https://github.com/liujunchao-nju/contract-review-checklist/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Agent Skill](https://img.shields.io/badge/agent%20skill-npx%20skills%20add-1f4e79.svg)](#安装)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-在线合同速检台-1e3a5f.svg)](https://liujunchao-nju.github.io/contract-review-checklist/)
 
 把中文合同审查的判断标准写成可加载、可生成、可核验的工具：三观四步的分层框架、15 类常见合同的审查清单与条款标准、一份能对着正文跑的速检脚本、一套市场基准区间，以及一个逐条核对过条号的现行法条库。
+
+> 免安装在线体验：[合同三观四步速检与清单台（GitHub Pages，纯本地浏览器运行，合同绝不上传服务器）](https://liujunchao-nju.github.io/contract-review-checklist/)
 
 同时以 [Agent Skill](SKILL.md) 形态分发：`npx skills add` 一行装上，在 Claude Code、Codex、Cursor 等工具里直接用。
 
