@@ -39,14 +39,19 @@ jobs:
           python -m crc bench
           python -m crc bench --key penalty-ratio
           # audit 检出缺失条款时按设计返回 1（示例合同刻意留了缺口），此处只验证命令可运行
+          python -m crc detect --file examples/contract_sample.md
+          python -m crc audit --type auto --file examples/contract_sample.md --party 乙方 --playbook /tmp/pb.md || true
           python -m crc audit --type sales --file examples/contract_sample.md || true
           python -m crc audit --type sales --file examples/contract_sample.md --json | head -5
           python -m crc audit --type sales --file examples/contract_sample.md --format html > /tmp/au.html || true
+          python -m crc diff --old examples/contract_sample.md --new examples/contract_sample.md --format html > /tmp/diff.html
           python -m crc audit --type lease --file examples/contract_sample.md --party 乙方 --no-bench || true
 
       - name: HTML 产物不得引用外部资源
         run: |
           ! grep -q "http://" /tmp/cl.html
           ! grep -q "https://" /tmp/au.html
+          ! grep -q "http://" /tmp/diff.html
           grep -q "<!DOCTYPE html>" /tmp/cl.html
           grep -q "<!DOCTYPE html>" /tmp/au.html
+          grep -q "<!DOCTYPE html>" /tmp/diff.html

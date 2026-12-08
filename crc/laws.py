@@ -12,6 +12,9 @@ import pathlib
 
 import yaml
 
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+_LAWS_CACHE: dict[tuple[str, int], tuple[dict, dict]] = {}
+
 DATA_DIR = pathlib.Path(__file__).parent / "data"
 LAWS_FILE = DATA_DIR / "laws.yaml"
 CONTRACTS_DIR = DATA_DIR / "contracts"
@@ -21,10 +24,15 @@ class LawError(ValueError):
     """法条库或引用不合法。"""
 
 
-def load_laws() -> dict:
-    """读取法条库，返回 {key: 记录}。"""
-    with LAWS_FILE.open(encoding="utf-8") as fh:
-        doc = yaml.safe_load(fh)
+def _load_laws_raw() -> tuple[dict, dict]:
+    resolved = LAWS_FILE.resolve()
+    mtime = resolved.stat().st_mtime_ns
+    key = (str(resolved), mtime)
+    cached = _LAWS_CACHE.get(key)
+    if cached is not None:
+        return cached
+    with resolved.open(encoding="utf-8") as fh:
+        doc = yaml.load(fh, Loader=_YAML_LOADER)
     if not isinstance(doc, dict) or "laws" not in doc:
         raise LawError(f"{LAWS_FILE.name} 结构不合法：缺少 laws 字段")
     index: dict[str, dict] = {}
@@ -32,24 +40,31 @@ def load_laws() -> dict:
         for field in ("key", "law", "article", "title", "text"):
             if not record.get(field):
                 raise LawError(f"{LAWS_FILE.name} 中有一条记录缺少 {field}: {record}")
-        key = record["key"]
-        if key in index:
-            raise LawError(f"{LAWS_FILE.name} 中存在重复 key: {key}")
-        index[key] = record
+        k = record["key"]
+        if k in index:
+            raise LawError(f"{LAWS_FILE.name} 中存在重复 key: {k}")
+        index[k] = record
     if not index:
         raise LawError(f"{LAWS_FILE.name} 中没有任何法条")
+    info = {
+        "verified_on": doc.get("verified_on", ""),
+        "verified_by": doc.get("verified_by", ""),
+        "count": len(doc.get("laws", [])),
+    }
+    _LAWS_CACHE[key] = (index, info)
+    return index, info
+
+
+def load_laws() -> dict:
+    """读取法条库，返回 {key: 记录}。"""
+    index, _ = _load_laws_raw()
     return index
 
 
 def meta() -> dict:
     """返回法条库的元信息（核验日期、核验方式等）。"""
-    with LAWS_FILE.open(encoding="utf-8") as fh:
-        doc = yaml.safe_load(fh)
-    return {
-        "verified_on": doc.get("verified_on", ""),
-        "verified_by": doc.get("verified_by", ""),
-        "count": len(doc.get("laws", [])),
-    }
+    _, info = _load_laws_raw()
+    return dict(info)
 
 
 def look_up(key: str, index: dict | None = None) -> dict:

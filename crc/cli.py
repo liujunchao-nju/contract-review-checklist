@@ -19,9 +19,19 @@ import sys
 from .audit import audit, format_audit
 from .bench import LEVEL_LABELS, UNITS, format_bench, load_benchmarks
 from .checklist import PARTIES, compose, list_contracts, load_contract, validate_all
-from .docio import DocxError, annotate_docx, extract_docx_text
+from .classifier import detect_contract_type
+from .diff import diff_contracts, format_diff, render_diff_html, render_diff_md
+from .docio import DocxError, annotate_docx, extract_docx_text, redline_docx
 from .laws import load_laws, meta
-from .report import FORMATS, render_audit, render_audit_html, render_checklist, render_checklist_html
+from .mcp_server import serve_stdio
+from .report import (
+    FORMATS,
+    render_audit,
+    render_audit_html,
+    render_checklist,
+    render_checklist_html,
+    render_playbook,
+)
 
 __all__ = ["main"]
 
@@ -76,14 +86,29 @@ def _cmd_checklist(args) -> int:
     return 0
 
 
-def _cmd_audit(args) -> int:
-    is_docx = str(args.file).lower().endswith(".docx")
+def _read_contract_input(path: str) -> tuple[str, bool]:
+    is_docx = str(path).lower().endswith(".docx")
     if is_docx:
-        text = extract_docx_text(args.file)
-    else:
-        with open(args.file, encoding="utf-8") as fh:
-            text = fh.read()
-    result = audit(args.type, text, party=args.party, benchmarks=not args.no_bench)
+        return extract_docx_text(path), True
+    with open(path, encoding="utf-8") as fh:
+        return fh.read(), False
+
+
+def _cmd_audit(args) -> int:
+    text, is_docx = _read_contract_input(args.file)
+    contract_type = args.type
+    detected = None
+    if contract_type == "auto":
+        detected = detect_contract_type(text)
+        contract_type = detected["type"]
+        if not (args.json or args.format == "json"):
+            print(
+                f"自动识别合同类型：{detected['label']}（{contract_type}，置信度 {detected['confidence']:.0%}）",
+                file=sys.stderr,
+            )
+    result = audit(contract_type, text, party=args.party, benchmarks=not args.no_bench)
+    if detected is not None:
+        result["detected"] = detected
     if getattr(args, "annotate_docx", None):
         if not is_docx:
             print("错误：--annotate-docx 仅支持 .docx 输入文件", file=sys.stderr)
@@ -94,6 +119,18 @@ def _cmd_audit(args) -> int:
         except DocxError as exc:
             print(f"错误：{exc}", file=sys.stderr)
             return 2
+    if getattr(args, "redline_docx", None):
+        if not is_docx:
+            print("错误：--redline-docx 仅支持 .docx 输入文件", file=sys.stderr)
+            return 2
+        try:
+            out_redline = redline_docx(args.file, result, args.redline_docx)
+            print(f"已生成带原生修订红线 Word 副本：{out_redline}")
+        except DocxError as exc:
+            print(f"错误：{exc}", file=sys.stderr)
+            return 2
+    if getattr(args, "playbook", None):
+        _write(render_playbook(result), args.playbook)
     if args.json or args.format == "json":
         _write(json.dumps(result, ensure_ascii=False, indent=2), args.out)
     elif args.format == "html":
@@ -103,6 +140,38 @@ def _cmd_audit(args) -> int:
     else:
         _write(format_audit(result) + "\n", args.out)
     return 0 if result["clean"] else 1
+
+
+def _cmd_detect(args) -> int:
+    text, _ = _read_contract_input(args.file)
+    res = detect_contract_type(text)
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+    print(f"识别结果：{res['label']}（{res['type']}），置信度 {res['confidence']:.0%}")
+    for cand in res.get("candidates") or []:
+        sigs = "、".join(cand.get("signals") or [])
+        print(f"  - {cand['type']} ({cand['label']}) 得分 {cand['score']}  [{sigs}]")
+    return 0
+
+
+def _cmd_diff(args) -> int:
+    old_text, _ = _read_contract_input(args.old)
+    new_text, _ = _read_contract_input(args.new)
+    res = diff_contracts(old_text, new_text, contract_type=args.type, party=args.party)
+    if args.format == "json":
+        _write(json.dumps(res, ensure_ascii=False, indent=2), args.out)
+    elif args.format == "html":
+        _write(render_diff_html(res), args.out)
+    elif args.format == "md":
+        _write(render_diff_md(res), args.out)
+    else:
+        _write(format_diff(res) + "\n", args.out)
+    return 1 if res["substantive_drift"] else 0
+
+
+def _cmd_mcp(args) -> int:
+    return serve_stdio()
 
 
 def _cmd_bench(args) -> int:
@@ -187,8 +256,8 @@ def main(argv=None) -> int:
     checklist.add_argument("--out", help="输出文件；缺省打印到终端")
     checklist.set_defaults(func=_cmd_checklist)
 
-    audit_cmd = sub.add_parser("audit", help="对照清单速检一份合同文本")
-    audit_cmd.add_argument("--type", required=True)
+    audit_cmd = sub.add_parser("audit", help="对照清单速检一份合同文本或 .docx")
+    audit_cmd.add_argument("--type", default="auto", help="合同类型标识，或 auto 自动识别")
     audit_cmd.add_argument("--file", required=True)
     audit_cmd.add_argument("--party", choices=PARTIES, help="审查立场：甲方或乙方")
     audit_cmd.add_argument(
@@ -197,8 +266,26 @@ def main(argv=None) -> int:
     audit_cmd.add_argument("--json", action="store_true", help="等价于 --format json")
     audit_cmd.add_argument("--no-bench", action="store_true", help="跳过基准区间比对")
     audit_cmd.add_argument("--annotate-docx", help="将审计批注写入新的 .docx 副本（仅支持 .docx 输入）")
+    audit_cmd.add_argument("--redline-docx", help="将风险条款改写为原生 Word 修订红线（Track Changes）写入副本")
+    audit_cmd.add_argument("--playbook", help="输出谈判策略备忘录（Markdown）")
     audit_cmd.add_argument("--out", help="写入文件；缺省打印到终端")
     audit_cmd.set_defaults(func=_cmd_audit)
+
+    detect_cmd = sub.add_parser("detect", help="自动识别合同类型与置信度")
+    detect_cmd.add_argument("--file", required=True, help=".md / .txt / .docx")
+    detect_cmd.add_argument("--json", action="store_true")
+    detect_cmd.set_defaults(func=_cmd_detect)
+
+    diff_cmd = sub.add_parser("diff", help="对比两版合同并检出实质性风险漂移")
+    diff_cmd.add_argument("--old", required=True, help="旧版合同路径（.md / .txt / .docx）")
+    diff_cmd.add_argument("--new", required=True, help="新版合同路径（.md / .txt / .docx）")
+    diff_cmd.add_argument("--type", default="auto", help="合同类型或 auto")
+    diff_cmd.add_argument("--party", choices=PARTIES, help="审查立场")
+    diff_cmd.add_argument("--format", choices=("text", "json", "md", "html"), default="text")
+    diff_cmd.add_argument("--out", help="写入文件")
+    diff_cmd.set_defaults(func=_cmd_diff)
+
+    sub.add_parser("mcp", help="启动零依赖 MCP Server（JSON-RPC 2.0 over stdio）").set_defaults(func=_cmd_mcp)
 
     bench = sub.add_parser("bench", help="查看市场基准区间参照表")
     bench.add_argument("--key", help="查看某一项的完整阈值")

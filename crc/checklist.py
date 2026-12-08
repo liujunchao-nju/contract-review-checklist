@@ -17,6 +17,9 @@ import yaml
 
 from .laws import CONTRACTS_DIR, load_laws, verify_references
 
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+_YAML_CACHE: dict[tuple[str, int], dict] = {}
+
 DIMENSIONS_FILE = CONTRACTS_DIR.parent / "dimensions.yaml"
 
 REQUIRED_TOP = ("type", "label")
@@ -33,10 +36,17 @@ class ContractError(ValueError):
 
 
 def _read(path: pathlib.Path) -> dict:
-    with path.open(encoding="utf-8") as fh:
-        doc = yaml.safe_load(fh)
+    resolved = path.resolve()
+    mtime = resolved.stat().st_mtime_ns
+    key = (str(resolved), mtime)
+    cached = _YAML_CACHE.get(key)
+    if cached is not None:
+        return cached
+    with resolved.open(encoding="utf-8") as fh:
+        doc = yaml.load(fh, Loader=_YAML_LOADER)
     if not isinstance(doc, dict):
         raise ContractError(f"{path.name} 内容必须是映射")
+    _YAML_CACHE[key] = doc
     return doc
 
 

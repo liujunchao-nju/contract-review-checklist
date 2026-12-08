@@ -51,10 +51,21 @@ crc show --type sales
 crc checklist --type sales --out 买卖合同审查清单.md
 crc checklist --type sales --party 乙方 --format html --out 审查清单.html
 
-# 对照清单速检一份合同正文
-crc audit --type sales --file 合同.md
+# 对照清单速检一份合同正文（支持 .md / .txt / .docx，--type auto 可自动识别合同类型）
+crc detect --file 合同.docx
+crc audit --type auto --file 合同.docx --party 乙方
 crc audit --type sales --file 合同.md --party 乙方 --format html --out 速检报告.html
 crc audit --type sales --file 合同.md --format json
+
+# Word 原生交付：写入批注副本 / 写入原生 Track Changes（<w:del>/<w:ins>）修订红线 / 导出谈判备忘录
+crc audit --type auto --file 合同.docx --party 乙方 --annotate-docx 合同_已批注.docx
+crc audit --type auto --file 合同.docx --party 乙方 --redline-docx 合同_修订红线.docx --playbook 谈判备忘录.md
+
+# 对比两版合同（支持 .docx / .md），检出段落修订、数值条款漂移与新增风险信号
+crc diff --old 合同_v1.docx --new 合同_v2.docx --party 乙方 --format html --out 版本对比.html
+
+# 启动零依赖 MCP Server（供 Claude Desktop / Cursor / Codex 直接调用）
+crc mcp
 
 # 查看市场基准区间，或某一项的完整阈值
 crc bench
@@ -113,6 +124,30 @@ print(result["missing_required"])
 print(result["benchmarks"])                              # 偏离基准区间的量化条款
 print(verify_references(["民法典第585条"]))                # 校验引用是否在核验库内
 print(load_laws()["民法典第496条"]["text"])                # 取回条文原文
+```
+
+## 与市面工具的对比
+
+| 维度 | contract-review-checklist (v0.3) | 重型全栈平台（如 OnlyOffice + 向量库） | 纯提示词型 AI 审查 |
+|---|---|---|---|
+| 部署与离线运行 | 仅依赖 `PyYAML`，零数据库、零 API Key、全离线 | 需 Docker / 向量库 / 办公套件后端 | 强依赖云端 LLM |
+| 法条准确性 | 63 条白名单强校验，CI 守护条号不出错 | 依赖检索召回 | 易编造旧法条号 |
+| Word 原生交付 | 支持 `.docx` 解析、原生批注写回与 `<w:del>/<w:ins>` Track Changes 修订红线 | 需重型办公服务 | 仅输出纯文本建议 |
+| 版本对比与漂移检测 | 内置 `crc diff`，自动识别数值条款变动与新增风险信号 | 部分商业版支持 | 易漏微调数字 |
+| 立场翻转与谈判策略 | 甲方/乙方视角动态翻转风险等级，一键输出谈判备忘录 | 需手工配置 | 立场易摇摆 |
+| Agent 协议接入 | 内置零依赖 MCP Server（6 个工具）+ Agent Skill | 少数支持 | 无结构化工具契约 |
+
+### MCP Server 接入（Claude Desktop / Cursor / Windsurf / Codex）
+
+```json
+{
+  "mcpServers": {
+    "contract-review-checklist": {
+      "command": "crc",
+      "args": ["mcp"]
+    }
+  }
+}
 ```
 
 ## 支持的合同类型
@@ -211,11 +246,11 @@ pip install -e ".[dev]"
 python -m pytest -q
 ```
 
-测试 92 项，覆盖法条库结构、清单合成与立场切换、三级证据匹配、基准阈值判定、速检逻辑、命令行接口、HTML 产物自包含性与数据一致性。其中 `test_all_basis_references_verified`、`test_benchmarks_basis_all_verified` 与 `test_key_article_correspondence` 用于守住条号的准确性。
+测试 99 项（启用进程内 mtime 规则缓存，全套测试运行约 1.3 秒），覆盖法条库结构、清单合成与立场切换、自动合同分类、三级证据匹配、基准阈值判定（含千分比/万分比与半年/半月换算）、DOCX 批注与原生修订红线、版本对比漂移检测、谈判备忘录、MCP Server、HTML 产物自包含性与数据一致性。其中 `test_all_basis_references_verified`、`test_benchmarks_basis_all_verified` 与 `test_key_article_correspondence` 用于守住条号的准确性。
 
 ## 免责声明
 
-本工具提供的是审查框架与清单，不构成法律意见。条款标准给的是常见做法与必备要素，建议文本须替换变量后再用；基准区间只用于定位偏离，不是裁判标准。具体交易需要结合事实判断。涉及重大利益的合同，请咨询执业律师。
+详见根目录 [DISCLAIMER.md](DISCLAIMER.md)。本工具提供的是审查框架与清单，不构成法律意见。条款标准给的是常见做法与必备要素，建议文本须替换变量后再用；基准区间只用于定位偏离，不是裁判标准。具体交易需要结合事实判断。涉及重大利益的合同，请咨询执业律师。
 
 ## 许可
 

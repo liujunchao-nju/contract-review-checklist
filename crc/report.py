@@ -448,3 +448,74 @@ def render_audit_html(result: dict) -> str:
             "基准区间为市场惯例与法律上限的参照值，不是裁判标准。")
     subtitle = f"{'按 ' + party + ' 立场' if party else '中立口径'} · 覆盖率 {result['coverage']}%"
     return _html_shell(f"{result['label']} 审查速检报告", subtitle, "\n".join(body), note)
+
+
+def render_playbook(result: dict) -> str:
+    """根据审计结果生成谈判策略备忘录（Negotiation Playbook），含底线、替换文本与法条依据。"""
+    party = result.get("party") or "己方（中立口径）"
+    labels = risk_labels()
+    lines = [
+        f"# 合同谈判策略备忘录：{result['label']}",
+        "",
+        f"- 合同类型：`{result['type']}`",
+        f"- 代表立场：{party}",
+        f"- 必备条款覆盖率：{result['coverage']}%（缺失 {len(result.get('missing_required') or [])} 项）",
+        f"- 检出风险信号：{len(result.get('red_flags') or [])} 处（其中阻断级 {len(result.get('blocking') or [])} 处）",
+        "",
+        "## 一、必守红线与修改话术（阻断级与高风险信号）",
+        "",
+    ]
+    flags = result.get("red_flags") or []
+    if flags:
+        lines.append("| 风险等级 | 风险项 | 命中位置 | 己方修改建议 / 替换话术 | 法律依据 |")
+        lines.append("| --- | --- | --- | --- | --- |")
+        for flag in flags:
+            lvl = labels.get(flag.get("risk", "note"), flag.get("risk", ""))
+            loc = f"第 {flag['line']} 行" if flag.get("line") else "-"
+            rem = flag.get("remediation") or {}
+            if isinstance(rem, dict) and result.get("party") and rem.get(result["party"]):
+                advice = rem[result["party"]]
+            elif isinstance(rem, dict) and rem:
+                advice = "；".join(f"{k}：{v}" for k, v in rem.items())
+            else:
+                advice = (flag.get("message") or "").strip()
+            basis = "；".join(flag.get("basis") or []) or "-"
+            lines.append(
+                f"| {lvl} | {flag['name']} | {loc} | {advice.replace('|', '｜')} | {basis} |"
+            )
+    else:
+        lines.append("未检出预置高风险信号词，可将谈判重心放在商业条款与交付验收细节。")
+
+    lines.extend(["", "## 二、待增补必备条款与建议文本", ""])
+    missing = result.get("missing_required") or []
+    if missing:
+        for clause in missing:
+            lines.append(f"### {clause['name']}")
+            lines.append("")
+            if clause.get("elements"):
+                lines.append("- 必备要素：" + "、".join(clause["elements"]))
+            if clause.get("redline"):
+                lines.append(f"- 建议增补文本：{clause['redline'].strip()}")
+            if clause.get("basis"):
+                lines.append("- 法律依据：" + "；".join(clause["basis"]))
+            lines.append("")
+    else:
+        lines.append("必备条款已全部检出，无整类缺失项。")
+        lines.append("")
+
+    lines.extend(["## 三、量化指标偏离与让步区间", ""])
+    benches = [b for b in (result.get("benchmarks") or []) if b.get("level") in ("caution", "danger")]
+    if benches:
+        lines.append("| 指标 | 合同当前值 | 风险档位 | 市场常规区间 | 谈判底线说明 |")
+        lines.append("| --- | --- | --- | --- | --- |")
+        for b in benches:
+            val = f"{b['value']:g}{b['unit_label']}"
+            tag = "危险（触及上限）" if b.get("legal_limit") and b["level"] == "danger" else LEVEL_LABELS.get(b["level"], b["level"])
+            lines.append(
+                f"| {b['name']} | {val} | {tag} | {b['levels']['standard']} | {b.get('note', '').replace('|', '｜')} |"
+            )
+    else:
+        lines.append("未检出明显偏离市场常规区间的量化条款。")
+
+    lines.extend(["", "> 注：本备忘录为结构化速检辅助材料，不构成正式法律意见；谈判策略须结合具体商业筹码人工确认。", ""])
+    return "\n".join(lines)
