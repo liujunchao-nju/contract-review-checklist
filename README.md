@@ -1,6 +1,7 @@
 # contract-review-checklist
 
 [![tests](https://github.com/liujunchao-nju/contract-review-checklist/actions/workflows/tests.yml/badge.svg)](https://github.com/liujunchao-nju/contract-review-checklist/actions/workflows/tests.yml)
+[![PyPI version](https://img.shields.io/pypi/v/contract-review-checklist.svg)](https://pypi.org/project/contract-review-checklist/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Agent Skill](https://img.shields.io/badge/agent%20skill-npx%20skills%20add-1f4e79.svg)](#安装)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-在线合同速检台-1e3a5f.svg)](https://liujunchao-nju.github.io/contract-review-checklist/)
@@ -27,11 +28,13 @@
 
 ## 安装
 
-作为 Python 包：
+作为 Python 包（已发布至 PyPI）：
 
 ```bash
-pip install -e .
+pip install contract-review-checklist
 ```
+
+从源码开发安装：`pip install -e .`。
 
 作为 Agent Skill：
 
