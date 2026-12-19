@@ -72,6 +72,27 @@ textarea {{ min-height:260px; resize:vertical; }}
 .muted {{ color:var(--muted); font-size:13px; }}
 footer {{ text-align:center; color:var(--muted); font-size:12px; padding:24px 16px; }}
 @media (max-width:780px) {{ .grid {{ grid-template-columns:1fr; }} }}
+main, .grid > *, .card, .panel, .wrap {{ min-width:0; }}
+.card {{ overflow-wrap:anywhere; }}
+button:focus-visible,a:focus-visible {{ outline:3px solid #b88630; outline-offset:3px; }}
+.btn:disabled {{ opacity:.55; cursor:not-allowed; }}
+.actions {{ display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; align-items:center; }}
+.review-note {{ background:#f4f6f3; border-left:3px solid var(--brand); padding:12px 14px; margin:12px 0; line-height:1.7; font-size:14px; }}
+.review-note p {{ margin:4px 0; }}
+.review-note button, .jump {{ font:inherit; color:var(--brand); border:0; background:none; cursor:pointer; text-decoration:underline; text-underline-offset:3px; padding:4px; }}
+details > summary {{ cursor:pointer; color:var(--brand); font-weight:600; }}
+.card mark {{ background:#ffe7a3; color:#302317; }}
+.grid select, .grid input {{ max-width:100%; }}
+@media(max-width:600px) {{
+  .grid {{ display:block; }}
+  .card {{ padding:14px; }}
+  h1 {{ font-size:23px; }}
+  .tabs {{ gap:5px; }}
+  .tab {{ padding:9px; font-size:13px; }}
+  .wrap {{ padding-inline:12px; }}
+  .card pre {{ white-space:pre-wrap; overflow-wrap:anywhere; }}
+  .card textarea {{ font-size:16px; }}
+}}
 </style>
 </head>
 <body>
@@ -79,11 +100,12 @@ footer {{ text-align:center; color:var(--muted); font-size:12px; padding:24px 16
   <div class="wrap">
     <div style="font-size:12px;opacity:.85;font-weight:700;">contract-review-checklist v{__version__} · 100% 浏览器本地离线运行</div>
     <h1>中文合同「三观四步」在线速检与清单工作台</h1>
-    <p class="lead">粘贴合同正文，数据绝不离开本机浏览器。支持 15 类常见合同自动识别、甲乙方立场翻转、必备条款缺口提醒、风险信号词与双边改法提示、63 条现行法条白名单速查。完整 Python 包还支持 Word 原生批注与 Track Changes 修订红线（&lt;w:del&gt;/&lt;w:ins&gt;）、两版漂移对比与 MCP Server。</p>
+    <p class="lead">从风险提示跳回原句，核对修改建议，再把待确认的问题带去谈判。关键词只能提示检查位置，不能证明条款有效或无风险。</p>
   </div>
 </header>
 
 <main class="wrap">
+  <div style="font:14px/1.65 sans-serif;color:var(--muted)">本页在浏览器内处理，刷新后清空。请只使用虚构或脱敏内容。 <a style="color:var(--brand)" href="https://github.com/liujunchao-nju/contract-review-checklist">源码与使用说明</a></div>
   <div class="tabs">
     <button class="tab active" onclick="switchTab('audit', this)">合同速检与自动识别</button>
     <button class="tab" onclick="switchTab('checklist', this)">三观四步可勾选清单</button>
@@ -116,6 +138,12 @@ footer {{ text-align:center; color:var(--muted); font-size:12px; padding:24px 16
       </div>
       <div class="card">
         <div id="auditSummary"></div>
+        <div id="evidence" class="review-note"></div>
+        <div class="actions">
+          <button class="btn" id="saveReview">导出复核清单</button>
+          <button class="btn" id="freeze">以此版为基线</button>
+        </div>
+        <div id="changes" role="status"></div>
         <div id="auditDetails"></div>
       </div>
     </div>
@@ -149,6 +177,22 @@ footer {{ text-align:center; color:var(--muted); font-size:12px; padding:24px 16
 
 <script>
 const DATA = {data_json};
+const byId = id => document.getElementById(id);
+function make(tag, text, parent, cls = "") {{
+  const el = document.createElement(tag);
+  el.className = cls;
+  el.textContent = text;
+  parent.append(el);
+  return el;
+}}
+function downloadText(name, content) {{
+  const url = URL.createObjectURL(new Blob([content], {{type:"text/plain;charset=utf-8"}}));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}}
 const RISK_LABELS = {{ fatal: "致命", major: "重要", minor: "一般", note: "提示" }};
 const DIM_LABELS = {{ macro: "一、宏观审查（交易结构）", meso: "二、中观审查（合同形式）", micro: "三、微观审查（条款文本）" }};
 
@@ -192,6 +236,94 @@ function compose(type) {{
   return {{ type, label: (spec || common).label, clauses, red_flags, checks }};
 }}
 
+// Work with UTF-16 offsets because setSelectionRange uses them too.
+function locate(text, terms) {{
+  let compact = "";
+  const map = [];
+  for (let i = 0; i < text.length; i++) {{
+    if (!/\\s/.test(text[i])) {{ compact += text[i]; map.push(i); }}
+  }}
+  let best;
+  for (const term of terms) {{
+    const key = norm(term);
+    const pos = key ? compact.indexOf(key) : -1;
+    if (pos < 0) continue;
+    const start = map[pos], end = map[pos + key.length - 1] + 1;
+    if (!best || start < best.start || (start === best.start && end > best.end)) {{
+      best = {{ matched:term, start, end, line:text.slice(0, start).split("\\n").length }};
+    }}
+  }}
+  return best;
+}}
+let baseline = null;
+const decisions = new Map();
+byId("contractText").addEventListener("input",()=>decisions.clear(),true);
+function showEvidence(text, flags, covered, missing, comp, party) {{
+  const area = byId("evidence");
+  area.replaceChildren();
+  const context = comp.type + "|" + party;
+  const list = flags.map(f => f.name);
+  const snapshot = {{context, flags:list, gaps:missing.map(c => c.name)}};
+  const diff = byId("changes");
+  diff.replaceChildren();
+  if (baseline) {{
+    diff.className = "review-note";
+    if (baseline.context !== context) {{
+      diff.textContent = "合同类型或立场发生变化。请切回原设置，或重新固定基线。";
+    }} else {{
+      for (const [label, a, b] of [["新增信号",list,baseline.flags],["不再命中",baseline.flags,list],
+        ["新增缺口",snapshot.gaps,baseline.gaps],["补回条款",baseline.gaps,snapshot.gaps]]) {{
+        make("p",label+"　"+(a.filter(x=>!b.includes(x)).join("、") || "无"),diff);
+      }}
+      make("small","按规则名比较。信号消失仍需人工核查修改内容。",diff);
+    }}
+    make("button","取消基线",diff).onclick=()=>{{baseline=null; diff.className="";runAudit();}};
+  }}
+  byId("freeze").onclick=()=>{{baseline=snapshot;runAudit();}};
+  make("strong","原文复核 · 每项显示首处命中",area);
+  const items = [];
+  function addRow(f, parent, risk) {{
+    const box = make("div","",parent);
+    box.style.marginBlock="12px";
+    const jump = make("button","第 "+f.line+" 行 · "+f.name,box);
+    jump.onclick=()=>{{
+      const input=byId("contractText");
+      input.focus(); input.setSelectionRange(f.start,f.end);
+      input.scrollTop=Math.max(0,(f.line-3)*(parseFloat(getComputedStyle(input).lineHeight)||22));
+    }};
+    const excerpt=make("div","",box);
+    excerpt.append(text.slice(Math.max(0,f.start-25),f.start));
+    make("mark",text.slice(f.start,f.end),excerpt);
+    excerpt.append(text.slice(f.end,f.end+32));
+    if (!risk) return;
+    const key=JSON.stringify([context, f.id, text.slice(Math.max(0,f.start-38), f.end+38)]);
+    const choice=make("select","",box);
+    choice.setAttribute("aria-label",f.name+"的处理方式");
+    for(const value of ["待复核","拟修改","保留并说明","非本条风险"]) make("option",value,choice);
+    choice.value=decisions.get(key)||"待复核";
+    choice.onchange=()=>decisions.set(key,choice.value);
+    for(const k of f.basis||[]) {{
+      const law=DATA.laws[k];
+      if(!law) continue;
+      const more=make("details","",box);
+      make("summary",k+" · "+law.title,more);
+      make("p",law.text,more);
+    }}
+    items.push({{f,choice}});
+  }}
+  if (!flags.length) make("p","未命中预设信号，仍需核对条款内容。",area);
+  for (const f of flags) addRow(f,area,true);
+  const more=make("details","",area);
+  make("summary","查看已识别的 "+covered.length+" 项条款原句",more);
+  for (const cl of covered) addRow(cl,more,false);
+  byId("saveReview").onclick=()=>{{
+    const lines=[comp.label+" · "+(party||"中立")+" · 人工复核清单","仅列规则、行号和处置，不含合同正文。",""];
+    for(const {{f,choice}} of items) lines.push("第 "+f.line+" 行  "+f.name+"  "+choice.value+"  "+(f.basis||[]).join("、"));
+    for(const cl of missing) lines.push("待确认是否缺少  "+cl.name);
+    downloadText("合同复核清单.txt",lines.join("\\n"));
+  }};
+}}
+
 function runAudit() {{
   const rawType = document.getElementById("auditType").value;
   const party = document.getElementById("auditParty").value;
@@ -201,16 +333,18 @@ function runAudit() {{
   const body = norm(text);
   const missing = [], covered = [], flags = [];
   comp.clauses.forEach(cl => {{
-    const kws = [cl.name, ...(cl.keywords || [])];
+    const kws = [cl.name, ...(cl.keywords || []), ...(cl.aliases || [])];
     const hit = kws.find(k => k && body.includes(norm(k)));
-    if (hit) covered.push(cl);
+    if (hit) covered.push({{ ...cl, ...locate(text, kws) }});
     else if (cl.required) missing.push(cl);
   }});
   comp.red_flags.forEach(fl => {{
-    const kws = fl.keywords || fl.signals || [];
+    const kws = [fl.name, ...(fl.patterns || [])];
     const hit = kws.find(k => k && body.includes(norm(k)));
-    if (hit) flags.push({{ ...fl, matched: hit }});
+    if (hit) flags.push({{ ...fl, ...locate(text, kws) }});
   }});
+  flags.sort((a,b) => a.start - b.start);
+  showEvidence(text, flags, covered, missing, comp, party);
   const cov = comp.clauses.length ? Math.round(covered.length / comp.clauses.length * 100) : 0;
   document.getElementById("auditSummary").innerHTML = `
     <div style="margin-bottom:10px;font-weight:700;">识别类型：${{comp.label}} (<code>${{actualType}}</code>) · 立场：${{party || "中立"}}</div>
@@ -263,7 +397,7 @@ function renderLaws() {{
   ).join("");
 }}
 
-function resetSample() {{ document.getElementById("contractText").value = DATA.sample; runAudit(); }}
+function resetSample() {{ decisions.clear(); document.getElementById("contractText").value = DATA.sample; runAudit(); }}
 
 const typeList = Object.values(DATA.contracts).sort((a, b) => (a.type === "common" ? -1 : a.label.localeCompare(b.label)));
 document.getElementById("auditType").innerHTML = `<option value="auto">自动识别（auto）</option>` + typeList.map(d => `<option value="${{d.type}}">${{d.label}} (${{d.type}})</option>`).join("");

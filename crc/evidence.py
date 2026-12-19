@@ -81,7 +81,8 @@ def match_terms(terms, text: str) -> dict:
             }
             if best is None or _rank(candidate) < _rank(best):
                 best = candidate
-            break  # 同一个词只取首次出现
+            if candidate["status"] == STATUS_HEADING:
+                break  # 后续命中无法比当前标题更靠前
 
     return best or {"status": STATUS_MISSING, "matched": "", "line": 0, "excerpt": ""}
 

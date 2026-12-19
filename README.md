@@ -1,5 +1,8 @@
 # contract-review-checklist
 
+[在网页复核原句并比较两版](https://liujunchao-nju.github.io/contract-review-checklist/)　粘贴脱敏文本，点击行号回看风险词。选择“以此版为基线”后修改文本，查看新增信号、消失的信号和条款缺口。每项只定位首次命中。改动正文会清空人工处置，避免旧结论沿用。导出的复核清单不带合同原句。
+
+
 [![tests](https://github.com/liujunchao-nju/contract-review-checklist/actions/workflows/tests.yml/badge.svg)](https://github.com/liujunchao-nju/contract-review-checklist/actions/workflows/tests.yml)
 [![PyPI version](https://img.shields.io/pypi/v/contract-review-checklist.svg)](https://pypi.org/project/contract-review-checklist/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -252,7 +255,7 @@ pip install -e ".[dev]"
 python -m pytest -q
 ```
 
-测试 99 项（启用进程内 mtime 规则缓存，全套测试运行约 1.3 秒），覆盖法条库结构、清单合成与立场切换、自动合同分类、三级证据匹配、基准阈值判定（含千分比/万分比与半年/半月换算）、DOCX 批注与原生修订红线、版本对比漂移检测、谈判备忘录、MCP Server、HTML 产物自包含性与数据一致性。其中 `test_all_basis_references_verified`、`test_benchmarks_basis_all_verified` 与 `test_key_article_correspondence` 用于守住条号的准确性。
+主分支测试 101 项，覆盖法条库结构、清单合成与立场切换、自动合同分类、三级证据匹配、基准阈值判定（含千分比/万分比与半年/半月换算）、DOCX 批注与原生修订红线、版本对比漂移检测、谈判备忘录、MCP Server、HTML 产物自包含性与数据一致性。其中 `test_all_basis_references_verified`、`test_benchmarks_basis_all_verified` 与 `test_key_article_correspondence` 用于守住条号的准确性。
 
 ## 免责声明
 
