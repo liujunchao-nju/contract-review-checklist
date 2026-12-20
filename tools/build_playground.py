@@ -237,23 +237,53 @@ function compose(type) {{
 }}
 
 // Work with UTF-16 offsets because setSelectionRange uses them too.
-function locate(text, terms) {{
-  let compact = "";
-  const map = [];
-  for (let i = 0; i < text.length; i++) {{
-    if (!/\\s/.test(text[i])) {{ compact += text[i]; map.push(i); }}
+function indexText(text) {{
+  let compact = "", line = 1;
+  const offsets = [], lines = [];
+  for (let i=0; i<text.length; i++) {{
+    if (text[i] === "\\n") line++;
+    if (/\\s/.test(text[i])) continue;
+    compact += text[i];
+    offsets.push(i);
+    lines.push(line);
   }}
-  let best;
-  for (const term of terms) {{
-    const key = norm(term);
-    const pos = key ? compact.indexOf(key) : -1;
-    if (pos < 0) continue;
-    const start = map[pos], end = map[pos + key.length - 1] + 1;
-    if (!best || start < best.start || (start === best.start && end > best.end)) {{
-      best = {{ matched:term, start, end, line:text.slice(0, start).split("\\n").length }};
+  return terms => {{
+    const matches = [];
+    for (const term of new Set(terms)) {{
+      const key = norm(term);
+      if (!key) continue;
+      let at = compact.indexOf(key);
+      while (at >= 0) {{
+        matches.push({{matched:term, start:offsets[at], end:offsets[at+key.length-1]+1, line:lines[at]}});
+        at = compact.indexOf(key, at+key.length);
+      }}
     }}
-  }}
-  return best;
+    matches.sort((a,b)=>a.start-b.start || b.end-a.end);
+    const hits=[];
+    for(const item of matches){{
+      if(hits.length && item.start < hits[hits.length-1].end) continue;
+      let left=item.start, right=item.end;
+      while(left>0 && !/[。；！？;\\n]/.test(text[left-1])) left--;
+      while(right<text.length && !/[。；！？;\\n]/.test(text[right])) right++;
+      item.sentence=text.slice(left,right).trim();
+      const nearby=norm(text.slice(Math.max(left,item.start-24),Math.min(right,item.end+12)));
+      item.caution=/(?:不享有|不拥有|不具有|不得|禁止|无权|不保留|并非|不适用|不再|没有|不承担|不应|否认)/.test(nearby);
+      hits.push(item);
+    }}
+    return hits;
+  }};
+}}
+
+function unmatched(first, second) {{
+  const remaining = new Map();
+  const key = f=>JSON.stringify([f.name, norm(f.sentence)]);
+  for(const f of second) remaining.set(key(f), (remaining.get(key(f))||0)+1);
+  return first.filter(f=>{{
+    const n=remaining.get(key(f))||0;
+    if(!n) return true;
+    remaining.set(key(f),n-1);
+    return false;
+  }});
 }}
 let baseline = null;
 const decisions = new Map();
@@ -262,8 +292,8 @@ function showEvidence(text, flags, covered, missing, comp, party) {{
   const area = byId("evidence");
   area.replaceChildren();
   const context = comp.type + "|" + party;
-  const list = flags.map(f => f.name);
-  const snapshot = {{context, flags:list, gaps:missing.map(c => c.name)}};
+  const list = [...new Set(flags.map(f => f.name))];
+  const snapshot = {{context, flags:list, occurrences:flags, gaps:missing.map(c => c.name)}};
   const diff = byId("changes");
   diff.replaceChildren();
   if (baseline) {{
@@ -275,12 +305,19 @@ function showEvidence(text, flags, covered, missing, comp, party) {{
         ["新增缺口",snapshot.gaps,baseline.gaps],["补回条款",baseline.gaps,snapshot.gaps]]) {{
         make("p",label+"　"+(a.filter(x=>!b.includes(x)).join("、") || "无"),diff);
       }}
-      make("small","按规则名比较。信号消失仍需人工核查修改内容。",diff);
+      const removed = unmatched(baseline.occurrences, flags);
+      const added = unmatched(flags, baseline.occurrences);
+      make("strong","命中原句 · 减少 "+removed.length+" 处，增加 "+added.length+" 处",diff);
+      for(const [label,group] of [["原稿",removed],["现稿",added]]) {{
+        for(const f of group) make("p",label+"第 "+f.line+" 行 · "+f.name+" · "+f.sentence,diff);
+      }}
+      make("small","按规则和原句比较，忽略空白和行号。改写记为一减一增，仍需核对上下文。",diff);
     }}
     make("button","取消基线",diff).onclick=()=>{{baseline=null; diff.className="";runAudit();}};
   }}
   byId("freeze").onclick=()=>{{baseline=snapshot;runAudit();}};
-  make("strong","原文复核 · 每项显示首处命中",area);
+  make("strong","风险词复核 · "+list.length+" 条规则，共 "+flags.length+" 处",area);
+  make("p","逐处判断主体、例外与否定表述。关键词和附列依据仅供回查。",area);
   const items = [];
   function addRow(f, parent, risk) {{
     const box = make("div","",parent);
@@ -296,7 +333,8 @@ function showEvidence(text, flags, covered, missing, comp, party) {{
     make("mark",text.slice(f.start,f.end),excerpt);
     excerpt.append(text.slice(f.end,f.end+32));
     if (!risk) return;
-    const key=JSON.stringify([context, f.id, text.slice(Math.max(0,f.start-38), f.end+38)]);
+    if(f.caution) make("strong","附近含否定或限制词，请核对适用对象和范围。",box);
+    const key=JSON.stringify([context, f.id, f.start, f.end]);
     const choice=make("select","",box);
     choice.setAttribute("aria-label",f.name+"的处理方式");
     for(const value of ["待复核","拟修改","保留并说明","非本条风险"]) make("option",value,choice);
@@ -314,11 +352,11 @@ function showEvidence(text, flags, covered, missing, comp, party) {{
   if (!flags.length) make("p","未命中预设信号，仍需核对条款内容。",area);
   for (const f of flags) addRow(f,area,true);
   const more=make("details","",area);
-  make("summary","查看已识别的 "+covered.length+" 项条款原句",more);
+  make("summary","查看清单要素首处命中 · "+covered.length+" 项",more);
   for (const cl of covered) addRow(cl,more,false);
   byId("saveReview").onclick=()=>{{
     const lines=[comp.label+" · "+(party||"中立")+" · 人工复核清单","仅列规则、行号和处置，不含合同正文。",""];
-    for(const {{f,choice}} of items) lines.push("第 "+f.line+" 行  "+f.name+"  "+choice.value+"  "+(f.basis||[]).join("、"));
+    for(const {{f,choice}} of items) lines.push("第 "+f.line+" 行  "+f.name+(f.caution?"（核对否定或限制）":"")+"  "+choice.value+"  "+(f.basis||[]).join("、"));
     for(const cl of missing) lines.push("待确认是否缺少  "+cl.name);
     downloadText("合同复核清单.txt",lines.join("\\n"));
   }};
@@ -332,16 +370,17 @@ function runAudit() {{
   const comp = compose(actualType);
   const body = norm(text);
   const missing = [], covered = [], flags = [];
+  const locate = indexText(text);
   comp.clauses.forEach(cl => {{
     const kws = [cl.name, ...(cl.keywords || []), ...(cl.aliases || [])];
     const hit = kws.find(k => k && body.includes(norm(k)));
-    if (hit) covered.push({{ ...cl, ...locate(text, kws) }});
+    if (hit) covered.push({{ ...cl, ...locate(kws)[0] }});
     else if (cl.required) missing.push(cl);
   }});
   comp.red_flags.forEach(fl => {{
     const kws = [fl.name, ...(fl.patterns || [])];
     const hit = kws.find(k => k && body.includes(norm(k)));
-    if (hit) flags.push({{ ...fl, ...locate(text, kws) }});
+    if (hit) for(const match of locate(kws)) flags.push({{ ...fl, ...match }});
   }});
   flags.sort((a,b) => a.start - b.start);
   showEvidence(text, flags, covered, missing, comp, party);
@@ -351,12 +390,12 @@ function runAudit() {{
     <div class="kpis">
       <div class="kpi"><div class="v">${{cov}}%</div><div class="k">条款覆盖率</div></div>
       <div class="kpi"><div class="v" style="color:var(--danger)">${{missing.length}}</div><div class="k">必备条款缺失</div></div>
-      <div class="kpi"><div class="v" style="color:var(--warn)">${{flags.length}}</div><div class="k">风险信号命中</div></div>
+      <div class="kpi"><div class="v" style="color:var(--warn)">${{flags.length}}</div><div class="k">风险词出现次数</div></div>
     </div>`;
   let html = "<h3>必备条款未见</h3>";
   html += missing.length ? missing.map(c => `<div class="item"><strong>${{c.name}}</strong>${{c.redline ? `<div class="muted">建议增补：${{c.redline}}</div>` : ""}}</div>`).join("") : '<p class="muted">必备条款已全部检出。</p>';
   html += "<h3>风险信号预警</h3>";
-  html += flags.length ? flags.map(f => {{
+  html += flags.length ? [...new Map(flags.map(f=>[f.name,f])).values()].map(f => {{
     const rem = f.remediation && party && f.remediation[party] ? `<div style="color:var(--brand);font-size:13px;margin-top:4px;">建议改法（${{party}}）：${{f.remediation[party]}}</div>` : "";
     return `<div class="item"><span class="tag t-${{f.risk || 'note'}}">${{RISK_LABELS[f.risk] || f.risk}}</span> <strong>${{f.name}}</strong>（命中：<code>${{f.matched}}</code>）<div class="muted">${{f.message || ""}}</div>${{rem}}</div>`;
   }}).join("") : '<p class="muted">未命中预置风险信号词。</p>';

@@ -1,6 +1,8 @@
 # contract-review-checklist
 
-[在网页复核原句并比较两版](https://liujunchao-nju.github.io/contract-review-checklist/)　粘贴脱敏文本，点击行号回看风险词。选择“以此版为基线”后修改文本，查看新增信号、消失的信号和条款缺口。每项只定位首次命中。改动正文会清空人工处置，避免旧结论沿用。导出的复核清单不带合同原句。
+**两句只差一个“不”，要不要改？** 粘贴“甲方享有最终解释权。双方确认任何一方均不享有最终解释权。”。同一规则应显示两处命中。固定基线后删掉第二句，规则仍命中，原句减少一处。差异只比较命中句，不覆盖整份合同的全部修订。
+
+[在网页复核原句并比较两版](https://liujunchao-nju.github.io/contract-review-checklist/)　粘贴脱敏文本，点击行号回看风险词。选择“以此版为基线”后修改文本，查看新增信号、消失的信号和条款缺口。同一风险词出现多次时逐处定位，附近含否定或限制词会单独提醒。清单要素仍定位首次命中。改动正文会清空人工处置，避免旧结论沿用。导出的复核清单不带合同原句。
 
 
 [![tests](https://github.com/liujunchao-nju/contract-review-checklist/actions/workflows/tests.yml/badge.svg)](https://github.com/liujunchao-nju/contract-review-checklist/actions/workflows/tests.yml)
