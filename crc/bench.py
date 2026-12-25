@@ -13,14 +13,19 @@
 
 from __future__ import annotations
 
+import json
 import re
 
-import yaml
+try:
+    import yaml
+
+    _YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+except ImportError:  # pragma: no cover - 零依赖运行时
+    yaml = None
+    _YAML_LOADER = None
 
 from .evidence import normalize
 from .laws import DATA_DIR, verify_references
-
-_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 _BENCH_CACHE: dict[tuple[str, int], list[dict]] = {}
 
 BENCH_FILE = DATA_DIR / "benchmarks.yaml"
@@ -126,18 +131,31 @@ def _numbers_in(line: str, unit: str) -> list[float]:
 
 
 def load_benchmarks() -> list[dict]:
-    """读取基准库。"""
+    """读取基准库（优先零依赖 bundle.json，进程内常驻缓存）。"""
+    key = ("__bundle__", 0)
+    cached = _BENCH_CACHE.get(key)
+    if cached is not None:
+        return cached
+    bundle_file = DATA_DIR / "bundle.json"
+    if bundle_file.is_file():
+        bundle = json.loads(bundle_file.read_text(encoding="utf-8"))
+        rows = bundle.get("benchmarks")
+        if isinstance(rows, list):
+            _BENCH_CACHE[key] = rows
+            return rows
+    if yaml is None:
+        raise BenchError("缺少 data/bundle.json 且未安装 PyYAML")
     resolved = BENCH_FILE.resolve()
     mtime = resolved.stat().st_mtime_ns
-    key = (str(resolved), mtime)
-    cached = _BENCH_CACHE.get(key)
+    fkey = (str(resolved), mtime)
+    cached = _BENCH_CACHE.get(fkey)
     if cached is not None:
         return cached
     with resolved.open(encoding="utf-8") as fh:
         doc = yaml.load(fh, Loader=_YAML_LOADER)
     if not isinstance(doc, dict) or "benchmarks" not in doc:
         raise BenchError("benchmarks.yaml 结构不合法：缺少 benchmarks 字段")
-    _BENCH_CACHE[key] = doc["benchmarks"]
+    _BENCH_CACHE[fkey] = doc["benchmarks"]
     return doc["benchmarks"]
 
 

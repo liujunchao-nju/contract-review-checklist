@@ -11,14 +11,23 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
 
-import yaml
+try:
+    import yaml
 
-from .laws import CONTRACTS_DIR, load_laws, verify_references
+    _YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+except ImportError:  # pragma: no cover - 零依赖运行时
+    yaml = None
+    _YAML_LOADER = None
 
-_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+from .laws import BUNDLE_FILE, CONTRACTS_DIR, load_laws, verify_references
+
 _YAML_CACHE: dict[tuple[str, int], dict] = {}
+_BUNDLE_DATA_CACHE: dict | None = None
+_CONTRACT_LIST_CACHE: list[dict] | None = None
+_CONTRACT_BY_TYPE_CACHE: dict[str, dict] | None = None
 
 DIMENSIONS_FILE = CONTRACTS_DIR.parent / "dimensions.yaml"
 
@@ -65,8 +74,29 @@ def _iter_basis(node) -> list[str]:
     return found
 
 
+def _load_bundle() -> dict | None:
+    global _BUNDLE_DATA_CACHE
+    if _BUNDLE_DATA_CACHE is not None:
+        return _BUNDLE_DATA_CACHE
+    if BUNDLE_FILE.is_file():
+        _BUNDLE_DATA_CACHE = json.loads(BUNDLE_FILE.read_text(encoding="utf-8"))
+        return _BUNDLE_DATA_CACHE
+    return None
+
+
+def clear_cache() -> None:
+    global _BUNDLE_DATA_CACHE, _CONTRACT_LIST_CACHE, _CONTRACT_BY_TYPE_CACHE
+    _BUNDLE_DATA_CACHE = None
+    _CONTRACT_LIST_CACHE = None
+    _CONTRACT_BY_TYPE_CACHE = None
+    _YAML_CACHE.clear()
+
+
 def load_dimensions() -> dict:
     """加载三观四步审查框架定义。"""
+    bundle = _load_bundle()
+    if bundle is not None and "dimensions" in bundle:
+        return bundle["dimensions"]
     doc = _read(DIMENSIONS_FILE)
     if "dimensions" not in doc or "risk_levels" not in doc:
         raise ContractError("dimensions.yaml 缺少 dimensions 或 risk_levels 字段")
@@ -143,21 +173,31 @@ def _validate_contract(doc: dict, path: pathlib.Path, law_index: dict) -> None:
 
 
 def list_contracts() -> list[dict]:
-    """列出全部合同类型，common 排在最前，其余按 label 排序。"""
-    docs: list[dict] = []
-    for path in sorted(CONTRACTS_DIR.glob("*.yaml")):
-        doc = _read(path)
-        doc["_file"] = path.name
-        docs.append(doc)
+    """列出全部合同类型，common 排在最前，其余按 label 排序（进程内常驻缓存）。"""
+    global _CONTRACT_LIST_CACHE, _CONTRACT_BY_TYPE_CACHE
+    if _CONTRACT_LIST_CACHE is not None:
+        return _CONTRACT_LIST_CACHE
+    bundle = _load_bundle()
+    if bundle is not None and "contracts" in bundle:
+        docs = list(bundle["contracts"].values())
+    else:
+        docs = []
+        for path in sorted(CONTRACTS_DIR.glob("*.yaml")):
+            doc = _read(path)
+            doc["_file"] = path.name
+            docs.append(doc)
     docs.sort(key=lambda d: (d.get("type") != "common", d.get("label", "")))
+    _CONTRACT_LIST_CACHE = docs
+    _CONTRACT_BY_TYPE_CACHE = {d["type"]: d for d in docs if "type" in d}
     return docs
 
 
 def load_contract(name: str) -> dict:
     """按 type 加载单个合同类型文件。"""
-    for doc in list_contracts():
-        if doc.get("type") == name:
-            return doc
+    if _CONTRACT_BY_TYPE_CACHE is None:
+        list_contracts()
+    if _CONTRACT_BY_TYPE_CACHE and name in _CONTRACT_BY_TYPE_CACHE:
+        return _CONTRACT_BY_TYPE_CACHE[name]
     available = ", ".join(d.get("type", "?") for d in list_contracts())
     raise KeyError(f"未知的合同类型: {name}；可用: {available}")
 
