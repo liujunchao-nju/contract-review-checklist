@@ -47,7 +47,7 @@ pip install contract-review-checklist
 npx skills add https://github.com/liujunchao-nju/contract-review-checklist
 ```
 
-只依赖 `PyYAML`。Python 3.9 及以上。不调用任何模型，不需要 API Key，可完全离线运行。
+零运行时第三方依赖（内置预编译 `bundle.json`；开发期编辑 YAML 可选安装 `PyYAML`）。Python 3.9 及以上。不调用任何模型，不需要 API Key，可完全离线运行。
 
 ## 用法
 
@@ -141,7 +141,7 @@ print(load_laws()["民法典第496条"]["text"])                # 取回条文�
 
 | 维度 | contract-review-checklist (v0.3) | 重型全栈平台（如 OnlyOffice + 向量库） | 纯提示词型 AI 审查 |
 |---|---|---|---|
-| 部署与离线运行 | 仅依赖 `PyYAML`，零数据库、零 API Key、全离线 | 需 Docker / 向量库 / 办公套件后端 | 强依赖云端 LLM |
+| 部署与离线运行 | 零运行时第三方依赖、零数据库、零 API Key、全离线 | 需 Docker / 向量库 / 办公套件后端 | 强依赖云端 LLM |
 | 法条准确性 | 63 条白名单强校验，CI 守护条号不出错 | 依赖检索召回 | 易编造旧法条号 |
 | Word 原生交付 | 支持 `.docx` 解析、原生批注写回与 `<w:del>/<w:ins>` Track Changes 修订红线 | 需重型办公服务 | 仅输出纯文本建议 |
 | 版本对比与漂移检测 | 内置 `crc diff`，自动识别数值条款变动与新增风险信号 | 部分商业版支持 | 易漏微调数字 |
@@ -257,7 +257,7 @@ pip install -e ".[dev]"
 python -m pytest -q
 ```
 
-主分支测试 101 项，覆盖法条库结构、清单合成与立场切换、自动合同分类、三级证据匹配、基准阈值判定（含千分比/万分比与半年/半月换算）、DOCX 批注与原生修订红线、版本对比漂移检测、谈判备忘录、MCP Server、HTML 产物自包含性与数据一致性。其中 `test_all_basis_references_verified`、`test_benchmarks_basis_all_verified` 与 `test_key_article_correspondence` 用于守住条号的准确性。
+主分支测试 105 项，覆盖法条库结构（含 106 条统一法条库）、清单合成与立场切换、自动合同分类、三级证据与多处命中/否定语境对齐、跨条款一致性诊断、基准阈值判定（含千分比/万分比与半年/半月换算）、DOCX 批注与无损原生 Track Changes 修订红线、版本对比漂移检测、谈判备忘录、UTF-8 紧凑 MCP Server、HTML 产物自包含性与数据一致性。其中 `test_all_basis_references_verified`、`test_benchmarks_basis_all_verified` 与 `test_key_article_correspondence` 用于守住条号的准确性。
 
 ## 免责声明
 
