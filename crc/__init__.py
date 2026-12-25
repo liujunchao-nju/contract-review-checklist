@@ -42,7 +42,7 @@ from .report import (
     render_playbook,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "DIMENSION_ORDER",
